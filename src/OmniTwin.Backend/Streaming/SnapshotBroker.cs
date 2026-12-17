@@ -43,6 +43,8 @@ public sealed class SnapshotBroker
     private readonly WorldStreamOrderGuard _order = new WorldStreamOrderGuard();
     private SerializedWorldFrame? _latest;
     private long _sequence;
+    private long _replaced;
+    private long _capacityRefusals;
     private bool _completed;
     private bool _faulted;
 
@@ -55,6 +57,21 @@ public sealed class SnapshotBroker
     public bool IsFaulted { get { lock (_gate) return _faulted; } }
     /// <summary>Gets whether this run-scoped broker has ended.</summary>
     public bool IsCompleted { get { lock (_gate) return _completed; } }
+
+    // Capture scalar metadata under the same lock as publication. Do not retain
+    // payloads, client IDs or sockets while serializing the HTTP response.
+    internal StreamDiagnostics ReadDiagnostics()
+    {
+        lock (_gate)
+        {
+            long? age = _latest is null ? null : AgeMilliseconds(_latest);
+            return new StreamDiagnostics(
+                _sequence, _subscribers.Count, _options.MaximumClients, _replaced, _capacityRefusals,
+                _latest?.Message.SourceMode.ToString(), age, _options.MaximumPublicationAgeMilliseconds,
+                age is >= 0 && age.Value < _options.MaximumPublicationAgeMilliseconds,
+                _completed, _faulted);
+        }
+    }
 
     /// <summary>Validates and publishes atomically. No socket I/O or asynchronous wait runs in this method.</summary>
     public void Publish(ObstacleTrackingSnapshot snapshot, string? failureCategory, int rejectedDetectionCount)
@@ -83,9 +100,16 @@ public sealed class SnapshotBroker
         lock (_gate)
         {
             if (_completed) throw new InvalidOperationException("The stream has ended.");
-            if (_subscribers.Count >= _options.MaximumClients) throw new StreamCapacityException();
+            if (_subscribers.Count >= _options.MaximumClients)
+            {
+                _capacityRefusals++;
+                throw new StreamCapacityException();
+            }
+            // DropOldest still returns true from TryWrite. Its synchronous
+            // callback counts actual evictions, once for each affected client.
             var channel = Channel.CreateBounded<SerializedWorldFrame>(new BoundedChannelOptions(1)
-            { SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.DropOldest });
+            { SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.DropOldest },
+                _ => _replaced++);
             var id = Guid.NewGuid(); _subscribers.Add(id, channel);
             if (Recent(_latest)) channel.Writer.TryWrite(_latest!);
             return new WorldStreamSubscription(this, id, channel.Reader);
@@ -125,6 +149,11 @@ public sealed class SnapshotBroker
         return age >= 0 && age < _options.MaximumPublicationAgeMilliseconds;
     }
 }
+
+internal sealed record StreamDiagnostics(
+    long PublishedFrames, int ActiveClients, int MaximumClients, long ReplacedPendingFrames,
+    long CapacityRefusals, string? SourceMode, long? PublicationAgeMs, int MaximumPublicationAgeMs,
+    bool CanReplayLatest, bool Completed, bool Faulted);
 
 /// <summary>The configured subscriber capacity has been reached.</summary>
 public sealed class StreamCapacityException : InvalidOperationException

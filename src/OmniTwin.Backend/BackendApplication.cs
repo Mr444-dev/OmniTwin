@@ -63,11 +63,12 @@ public static class BackendApplication
         app.MapGet("/", () => Results.Json(new
         {
             service = "OmniTwin.Backend", subProtocol = WorldStreamCodec.SubProtocol,
-            endpoints = new[] { "/health/live", "/health/ready", "/api/status", "/api/diagnostics/system", "/api/world/latest", "/ws/twin", "/calibration", "/api/calibration/validate", "/api/swarm/telemetry", "/api/swarm/mission", "/api/swarm/status", "/api/voice/transcribe", "/api/camera/preview" }
+            endpoints = new[] { "/health/live", "/health/ready", "/api/status", "/api/diagnostics/system", "/api/diagnostics/stream", "/api/world/latest", "/ws/twin", "/calibration", "/api/calibration/validate", "/api/swarm/telemetry", "/api/swarm/mission", "/api/swarm/status", "/api/voice/transcribe", "/api/camera/preview" }
         }));
         app.MapGet("/health/live", () => Results.Json(new { status = "live" }));
         app.MapGet("/api/status", (BackendRuntimeState state) => Results.Json(state.Read()));
         app.MapGet("/api/diagnostics/system", () => Results.Json(BackendDiagnosticsSnapshot.Capture()));
+        app.MapGet("/api/diagnostics/stream", (SnapshotBroker snapshots) => Results.Json(snapshots.ReadDiagnostics()));
         app.MapGet("/health/ready", (BackendRuntimeState state) =>
         {
             var status = state.Read();

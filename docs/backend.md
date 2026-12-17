@@ -45,6 +45,7 @@ dotnet run --project src/OmniTwin.Backend -c Release
 | `GET /health/live` | HTTP 200 while the host serves requests |
 | `GET /health/ready` | HTTP 200 only for a running source with recent observations and no active failure/rejections; otherwise 503 |
 | `GET /api/status` | Operational mode, sanitized reason, subscriber count, cache/source age, and effective currentness |
+| `GET /api/diagnostics/stream` | Aggregate publication, queue, connection and replay metrics for this broker |
 | `GET /api/diagnostics/system` | Model IDs, credential-presence booleans, and isolated-worker prerequisites; never returns credential values |
 | `GET /api/world/latest` | Recent encoded wire message, or 503 when absent, too old, or terminated |
 | `GET /calibration` | Local JPEG/corner calibration page; image bytes stay in the browser |
@@ -54,6 +55,18 @@ dotnet run --project src/OmniTwin.Backend -c Release
 Liveness is independent of camera/model readiness. A recently published snapshot may report expired or absent source observations; HTTP 200 from latest-world establishes publication availability, not scene freshness. Read the source metadata and diagnostics. Responses use `Cache-Control: no-store`.
 
 Fatal source failure sets state `faulted`, clears the cached snapshot, and completes subscriber streams with a server-error close. Normal source completion marks `stopped`. Per-call API failures are already represented by the perception worker and do not restart the capture session or refresh old observations. Restart the process after correcting an unrecoverable camera/calibration/configuration failure. Native driver reads retain the [capture cancellation limitation](perception.md).
+
+## Stream diagnostics
+
+Read `GET /api/diagnostics/stream` twice on the local backend and compare the counters within a single run. They reset with the broker. The endpoint takes one consistent snapshot under the publication lock and serializes it afterwards.
+
+| Observation | Interpretation | Next step |
+| --- | --- | --- |
+| `publishedFrames` stops increasing and `publicationAgeMs` grows | The broker has no new world to deliver. Age is null without a cached frame. | Check the source and `/health/ready`. Publication age measures time in the broker, independent of the sensor timestamp. |
+| `publishedFrames` advances and `replacedPendingFrames` rises | A writer replaced a queued frame before a reader took it. Two affected readers add two replacements for one publication. | Inspect downstream consumption and rendering. This counter cannot diagnose network packet loss. |
+| `capacityRefusals` rises | A subscription attempt encountered the client limit. | Compare `activeClients` with `maximumClients` and check for abandoned connections. |
+
+`canReplayLatest` uses the same strict age limit as a new subscription. Check `sourceMode` before interpreting a replay as camera input. The response omits images, world payloads and subscriber identifiers.
 
 ## Backpressure and connection ownership
 

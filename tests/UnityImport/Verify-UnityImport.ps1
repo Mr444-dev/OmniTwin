@@ -18,12 +18,16 @@ $expectedPaths = @('Assets/_OmniTwin/Plugins/OmniTwin.Contracts.dll', 'Assets/_O
     'Assets/_OmniTwin/Scripts/World/DynamicObstacleSpawner.cs', 'Assets/_OmniTwin/Plugins/OmniTwin.Policies.dll',
     'Assets/_OmniTwin/Scripts/Agents/SwarmAgentController.cs', 'Assets/_OmniTwin/Scripts/Runtime/PolicyExecutor.cs',
     'Assets/_OmniTwin/Plugins/OmniTwin.Perception.dll', 'Assets/_OmniTwin/Scripts/Media/MediaConsoleController.cs',
-    'Assets/_OmniTwin/Scripts/Sensors/LidarSensor.cs', 'Assets/_OmniTwin/Scripts/Media/VisualServicesController.cs')
+    'Assets/_OmniTwin/Scripts/Sensors/LidarSensor.cs', 'Assets/_OmniTwin/Scripts/Media/VisualServicesController.cs',
+    'Assets/_OmniTwin/Scripts/Agents/AgentWorldCallout.cs', 'Assets/_OmniTwin/Scripts/Agents/SwarmRigAnimator.cs',
+    'Assets/_OmniTwin/Scripts/World/WorldSpaceTacticalCallout.cs',
+    'Assets/_OmniTwin/Plugins/Microsoft.Bcl.AsyncInterfaces.dll', 'Assets/_OmniTwin/Plugins/System.IO.Pipelines.dll',
+    'Assets/_OmniTwin/Plugins/System.Runtime.CompilerServices.Unsafe.dll', 'Assets/_OmniTwin/Plugins/System.Text.Encodings.Web.dll')
 foreach ($path in $expectedPaths) {
     if (-not (Test-Path -LiteralPath (Join-Path $fixtureDirectory $path))) { throw "Missing real imported artifact: $path" }
 }
 if ($record.targetFramework -ne 'netstandard2.1') { throw 'Wrong imported framework.' }
-if (@($record.files).Count -ne 16) { throw 'Expected nine DLLs and seven canonical client scripts.' }
+if (@($record.files).Count -ne $expectedPaths.Count) { throw "Expected $($expectedPaths.Count) imported files." }
 $clientPath = Join-Path $fixtureDirectory 'Assets/_OmniTwin/Scripts/Network/TwinWebSocketClient.cs'
 $originalScript = [IO.File]::ReadAllText($clientPath)
 $metaPath = $clientPath + '.meta'
@@ -49,4 +53,4 @@ $rejected = $false
 try { & $installer -ProjectPath $fixtureDirectory -DotNetPath $DotNetPath }
 catch { if ($_.Exception.Message -notlike '*Duplicate assembly*') { throw }; $rejected = $true }
 if (-not $rejected) { throw 'Duplicate assembly was not rejected.' }
-Write-Output 'Unity import verified: real portable libraries and all seven scripts copied; repeat import preserves metadata; local edits and duplicate assemblies rejected.'
+Write-Output 'Unity import verified. All expected files copied. Repeat import preserves metadata. Local edits and duplicate assemblies rejected.'
