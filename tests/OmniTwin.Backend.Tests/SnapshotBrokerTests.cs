@@ -23,6 +23,26 @@ public sealed class SnapshotBrokerTests
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), age, 0.8f, true) } : Array.Empty<TrackedObstacleState>());
 
     [Fact]
+    public async Task ConcurrentSubscribersCannotOverbookOrReleaseAnotherClientsSlot()
+    {
+        var broker = new SnapshotBroker(new BackendOptions(maximumClients: 3), TimeProvider.System);
+        using var retained = broker.Subscribe();
+        var attempts = Enumerable.Range(0, 32).Select(_ => Task.Run(() =>
+        {
+            try { return broker.Subscribe(); }
+            catch (StreamCapacityException) { return null; }
+        }));
+        var accepted = (await Task.WhenAll(attempts)).OfType<WorldStreamSubscription>().ToArray();
+        Assert.Equal(2, accepted.Length);
+        Assert.Equal(3, broker.SubscriberCount);
+        await Task.WhenAll(accepted.Concat(accepted).Select(client => Task.Run(client.Dispose)));
+        Assert.Equal(1, broker.SubscriberCount);
+        using var first = broker.Subscribe();
+        using var second = broker.Subscribe();
+        Assert.Throws<StreamCapacityException>(() => broker.Subscribe());
+    }
+
+    [Fact]
     public async Task SlowReaderRetainsOneLatestFrameWithoutBlockingTheFastReader()
     {
         var broker = new SnapshotBroker(new BackendOptions(), TimeProvider.System);
