@@ -1,6 +1,43 @@
 # OmniTwin
 
-## A real-to-sim digital twin for coordinated response
+**C# · .NET 10 · WebSockets · Unity 6**
+
+**What should a slow client see?** A tabletop tracker can publish positions faster than Unity reads them. I keep one pending snapshot per subscriber so an agent can act on the newest observation.
+
+[**Compare queue policies ↗**](https://portfolio.michaelrusinek.workers.dev/demos/omnitwin/) · [**Watch 30 s · Queue model**](https://portfolio.michaelrusinek.workers.dev/media/omnitwin.mp4) · [Case study](https://portfolio.michaelrusinek.workers.dev/work/omnitwin/) · [Architecture](#when-the-viewer-falls-behind) · [Raw data](docs/benchmarks/stage8-standalone.json)
+
+[![Synthetic tabletop replay with five agents in Unity](docs/images/tactical-desk.png)](https://portfolio.michaelrusinek.workers.dev/media/omnitwin.mp4)
+
+## How it works
+
+<a href="docs/benchmarks/stage8-standalone.json">
+  <picture>
+    <source media="(max-width: 700px)" srcset="docs/overview/mobile.svg">
+    <img width="100%" src="docs/overview/overview.svg" alt="Perception to .NET broker to Unity. Unity frame time. Synthetic replay · milliseconds. Mean 4.274, p95 8.121, p99 10.331.">
+  </picture>
+</a>
+
+The browser film models a queue. The image shows a Unity replay. The timing data comes from a separate 1080p Windows player run with 7,021 frames after warmup. These measurements exclude camera capture and remote inference.
+
+**Read the code** · [World snapshot](src/OmniTwin.Contracts/WorldStateSnapshot.cs) → [Subscriber broker](src/OmniTwin.Backend/Streaming/SnapshotBroker.cs) → [Integration checks](tests/OmniTwin.Backend.Tests/SwarmIntegrationTests.cs)
+
+## When the viewer falls behind
+
+```mermaid
+sequenceDiagram
+    participant P as Perception
+    participant B as Snapshot broker
+    participant U as Unity client
+    P->>B: Publish position 41
+    B->>U: Send 41
+    P->>B: Publish 42 while the client is busy
+    P->>B: Replace pending 42 with 43
+    B->>U: Send 43 when the writer is ready
+```
+
+This example illustrates the queue policy. A position is replaceable because the next snapshot describes the current world. An audit trail would need to keep the missing intermediate change.
+
+## Meta Global AI Developer Hackathon
 
 > [Official project gallery · Meta Global AI Developer Hackathon](https://cerebralvalley.ai/e/meta-ai-developer-hackathon/hackathon/gallery/4371)
 
@@ -12,9 +49,7 @@ I built OmniTwin for the Meta Global AI Developer Hackathon. A camera observes a
 
 OpenCV and SAM 3.1 supply tracking data. Four deterministic policies provide a baseline. The optional model path uses Muse Spark Open, Muse Spark 1.3, Muse Voice and Muse Image. Roslyn checks generated C# policy code before a restricted Windows worker runs it. Unity receives validated directives.
 
-![Unity 6 tactical map, five-agent swarm and explicit non-live replay banner](docs/images/tactical-desk.png)
-
-This Unity 6000.6.8f1 Game-view capture uses the deterministic tabletop replay. The HUD labels it `SOURCE: SYNTHETIC TABLETOP REPLAY (NON-LIVE)`; it is not physical-camera or cloud-SAM evidence. [Open and run the integrated scene](docs/unity-scene.md).
+The opening Unity 6000.6.8f1 Game-view capture uses the deterministic tabletop replay. The HUD labels it `SOURCE: SYNTHETIC TABLETOP REPLAY (NON-LIVE)`; it is not physical-camera or cloud-SAM evidence. [Open and run the integrated scene](docs/unity-scene.md).
 
 The [project audit](docs/project-audit.md) separates implemented modules from outstanding hardware/product acceptance. The [API key guide](docs/api-keys.md) covers masked local setup of both `META_API_KEY` and `BASETEN_API_KEY`. Model synthesis starts only after an explicit HUD command; normal baseline missions do not invoke Baseten.
 
